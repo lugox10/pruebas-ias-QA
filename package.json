@@ -1,0 +1,28 @@
+{
+  "name": "prueba-qa-sdet-lugo",
+  "version": "1.0.0",
+  "description": "Prueba tecnica Banco Andino Digital",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test tests/ui",
+    "test:api": "playwright test tests/api",
+    "report": "playwright show-report",
+    "allure": "allure serve allure-results",
+    "k6": "k6 run performance/k6/transferencias-load.js"
+  },
+  "keywords": [],
+  "author": "Carlos Andres Lugo Mesa",
+  "license": "ISC",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "allure-playwright": "^3.15.0"
+  },
+  "dependencies": {
+    "@faker-js/faker": "^10.6.0",
+    "axios": "^1.21.1",
+    "dotenv": "^18.0.10"
+  }
+}
