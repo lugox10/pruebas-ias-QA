@@ -1,67 +1,97 @@
 # Decisiones del proyecto de pruebas — Banco Andino
 
-## Contexto
+## Contexto y alcance
 
-El objetivo es validar el Portal de Transferencias con el tiempo disponible, entregando pruebas funcionales y evidencia que sea fácil de consultar.
+El proyecto automatiza pruebas del Portal de Transferencias contra la especificación funcional RN-01–RN-11. Se usan Playwright para API y navegador, k6 para carga, Allure para reportes de Playwright y Grafana como visualización considerada. Las pruebas se ejecutan contra la aplicación externa en `http://localhost:8080`; no se modifica su código.
+
+La suite descubierta contiene **26 pruebas en 6 archivos**: 21 de API y 5 de UI. El alcance se amplió desde los tres casos UI iniciales para cubrir reglas de negocio, sesión, movimientos y accesibilidad.
 
 ## Herramientas seleccionadas
 
-| Herramienta | Decisión y propósito | Estado |
+| Herramienta | Decisión | Estado |
 |---|---|---|
-| Playwright | Automatizar flujos de usuario en el navegador usando los controles visibles de la aplicación. | Implementados tres casos UI; la evidencia compartida registra dos pruebas aprobadas en la ejecución de la suite. |
-| k6 | Generar carga sobre la API y ejercitar el envío de transferencias sin depender del navegador. | Script ejecutado; la tasa de solicitudes fallidas incumplió el umbral. |
-| Allure | Presentar los resultados de Playwright en un reporte navegable con pasos y evidencia. | Reporter configurado en Playwright; requiere tener disponible el CLI de Allure para abrir el reporte. |
-| Grafana | Facilitar la visualización de métricas temporales de k6 en dashboards. | Considerado, pero la conexión de Grafana a un datasource no quedó implementada por límite de tiempo. |
+| Playwright | Pruebas API con `request` y pruebas de navegador Chromium. Un worker reduce interferencia por estado en memoria y sesión única. | 26 casos reconocidos; última suite completa: 17 aprobadas, 8 fallidas y 1 omitida. |
+| k6 | Smoke de disponibilidad y perfiles de consulta autenticada; el script legado de transferencias altera datos. | Smoke del 2026-12-02 pasó sus umbrales (2/2 checks, p95 4,72 ms). Carga anterior de transferencias falló con 100 % de errores. |
+| Allure | Reporte navegable de ejecuciones Playwright. | `allure-playwright` está instalado/configurado; `allure serve allure-results` abre el reporte cuando existan resultados. |
+| Grafana + InfluxDB 1.8 | Stack local en Docker Compose; InfluxDB recibe las métricas k6 y Grafana provisiona el datasource y dashboard. Puertos limitados a loopback. | Verificado con el perfil smoke; `npm run k6:grafana` publica métricas. |
 
-## Alcance priorizado
+## Patrón de automatización
 
-Por tiempo se priorizaron tres pruebas UI: dos positivas y una negativa.
+Se implementó el patrón Page Object Model (POM) para desacoplar la lógica de interacción de la lógica de validación.
 
-1. **Positiva:** un cliente válido inicia sesión y accede a Transferencias.
-2. **Negativa:** el portal rechaza credenciales inválidas y muestra un mensaje accesible.
-3. **Positiva:** un cliente crea una transferencia inmediata y verifica el estado `COMPLETADA`.
+Beneficios:
 
-La prueba de carga de k6 apunta al endpoint de creación de transferencias. El escenario actual está configurado con 10 usuarios virtuales durante 5 minutos.
+- Reutilización de componentes.
+- Menor impacto ante cambios de UI.
+- Mejor mantenibilidad.
+- Mayor legibilidad de los casos automatizados.
 
-## Parámetros de carga y criterios configurados
+## Arquitectura del proyecto
 
-- Percentil 95 de duración de solicitudes: menor a 800 ms.
-- Tasa de solicitudes HTTP fallidas: menor al 1 %.
-- Cada iteración envía una transferencia de $1.000 COP.
-- Duración nominal del escenario: 5 minutos, más el tiempo de autenticación y preparación del reporte.
+El proyecto se estructuró utilizando:
 
-Estos son los parámetros del script; no representan por sí solos un resultado aprobado. El resultado medido debe tomarse de la salida de k6 y de los archivos de evidencia generados al ejecutar la prueba.
+- Playwright
+- TypeScript
+- Page Object Model (POM)
+- Variables de entorno (.env)
+- Allure Reporting
+- k6 para pruebas no funcionales
 
-## Resultados reportados
+Estructura:
 
-### Playwright
+pages/
+tests-lugo/
+├── api/
+├── ui/
+performance/
+├── k6/
+```
 
-- `npx playwright test`: 2 pruebas aprobadas en 11,3 s.
-- `npx playwright test tests-lugo/ui/login.spec.ts`: 2 pruebas aprobadas en 7,6 s.
-- La segunda ejecución repite los dos casos de login; no se deben sumar como cuatro casos únicos.
-- La salida compartida de la suite completa indica que se ejecutaron dos pruebas. No permite confirmar que el caso de transferencia UI se haya ejecutado.
-- La comprobación de entorno mostró que la clave cargada tenía 6 caracteres y no contenía `#`, lo que no coincide con el valor esperado en los datos semilla. Aunque Playwright reportó los dos casos de login como aprobados, hay que corregir/verificar la variable efectiva antes de considerar concluyente el login válido.
+## Cobertura automatizada
 
-### k6
+- **RN-01–RN-08:** límites del monto, concepto, titularidad/cuentas, ejecución y aprobación, límite diario, GMF, saldo y atomicidad.
+- **RN-09:** ausencia/token inválido, invalidación de sesión y acceso a recursos ajenos.
+- **RN-10:** filtros de movimientos, fechas inclusivas, ventana de 90 días y orden.
+- **RN-11:** etiquetas de campos y presentación accesible de errores.
+- **Flujos UI:** login válido/inválido y transferencia inmediata.
 
-- Duración: 5 minutos; máximo de 10 usuarios virtuales.
-- Solicitudes: 440.649 (aprox. 1.468,54 solicitudes/s).
-- Latencia p95: 17,72 ms; **cumplió** el umbral `<800 ms`.
-- Solicitudes HTTP fallidas: 100 %; **incumplió** el umbral `<1 %`.
-- Checks de estado `201` o `202`: 0 de 440.649 aprobados.
-- **Veredicto:** FALLÓ por `http_req_failed`; el tiempo de respuesta no fue el problema observado.
-- No se capturó distribución de códigos HTTP ni salida JSON en esa ejecución; por tanto, la causa concreta (por ejemplo, sesión inválida o rechazo de negocio) no puede determinarse solo con este resumen.
+El detalle está en [CASOS-PRUEBA.md](./CASOS-PRUEBA.md).
 
-## Consideraciones y riesgos
+## Evidencia y resultados conocidos
 
-- Las transferencias de k6 modifican el estado en memoria de la aplicación. Una carga sostenida puede alcanzar el límite diario, reducir el saldo o producir rechazos; ejecutar solo contra un entorno de prueba con datos descartables.
-- El contenedor restaura los datos semilla al reiniciarse. El reinicio no se automatiza porque borra los cambios en memoria.
-- El token de sesión dura 15 minutos y cada nuevo login invalida la sesión anterior; obtener un token vigente inmediatamente antes de cada prueba de carga.
-- Grafana requiere una fuente de métricas configurada (por ejemplo, Prometheus o InfluxDB) y un dashboard. El archivo JSON de salida de k6 sirve como evidencia, pero no se conecta a Grafana automáticamente.
-- Las credenciales y el token se suministran localmente mediante `.env` y variables de entorno; no se incluyen en este documento.
+- `npx playwright test --list`: **26 pruebas reconocidas**, código de salida 0.
+- `npx playwright test` (evidencia del 2026-12-02): **17 aprobadas, 8 fallidas y 1 omitida**, 43,4 s. No se conservó el código de salida ni se confirmó estado semilla limpio.
+- Fallos del último recorrido: RN-10 devolvió cero movimientos del día; RN-01 recibió `SOLICITUD_INVALIDA` para monto no numérico y rechazó $1.000 con HTTP 400; RN-03 devolvió HTTP 500 en validación de titularidad; RN-04 devolvió HTTP 422 para una transferencia esperada como inmediata; RN-05 devolvió HTTP 422 tanto para intento de aprobación por CLIENTE como para la primera aprobación por supervisor; RN-11 no encontró la etiqueta accesible `Monto`.
+- `npx playwright test tests-lugo/api/auth.spec.ts`: **3 aprobadas** en una ejecución aislada anterior, código de salida 0.
+- Una ejecución API anterior, antes de los últimos ajustes, informó **4 aprobadas y 9 fallidas**. Encontró discrepancias en monto mínimo ($1.000), aprobación de una transferencia por CLIENTE y cálculo GMF de cuenta exenta.
+- El smoke k6 del 2026-12-02 completó 1 solicitud a `/api/health`, con 2/2 checks aprobados, 0 % de fallos HTTP y p95 de 4,72 ms; todos los umbrales reportados pasaron. No equivale a carga.
+- Solo `npm run k6:grafana` envía las series al datasource local; `npm run k6` conserva su ejecución sin exportador.
+- El 2026-12-03 Grafana reconoció y mostró seis paneles; InfluxDB recibió métricas de cuatro ejecuciones smoke. Para validar cargas representativas, usar un perfil autenticado con token vigente.
+- Una ejecución k6 anterior de 10 VUs/5 minutos tuvo 440.649 solicitudes, p95 de 17,72 ms y 100 % de fallos. El umbral de latencia pasó y el de errores falló; no se guardaron códigos HTTP.
+- La clave cargada previamente por `.env` se reportó con 6 caracteres y sin `#`, aunque el valor semilla especificado es `Andino#2026`. No se registran secretos aquí.
 
-## Próximos pasos
+Estos datos no son una aprobación de toda la suite. La aplicación conserva transferencias en memoria y la corrida API anterior modificó esos datos; por ello falta repetir la ejecución completa con semillas limpias.
 
-1. Conectar k6 a Prometheus o InfluxDB y configurar Grafana con un dashboard de latencia, tasa de errores y solicitudes por segundo.
-2. Guardar y revisar los resultados de k6 de cada ejecución.
-3. Ampliar gradualmente la cobertura de reglas de negocio y autorización.
+## Estado de RN-01–RN-11
+
+| Reglas | Estado basado en evidencia disponible |
+|---|---|
+| RN-01 | Fallaron validación de monto no numérico y aceptación del mínimo en la última suite. |
+| RN-03–RN-05 | La última suite observó HTTP 500/422 donde se esperaban 422/201/403/200, respectivamente. Repetir desde estado conocido antes de concluir causa. |
+| RN-07 | Discrepancia GMF observada en una ejecución API anterior; la suite más reciente no registró un fallo RN-07. |
+| RN-10 | La prueba del día falló porque la lista de movimientos recibida estaba vacía. |
+| RN-11 | Incumplimiento observado: etiqueta accesible “Monto” no encontrada. |
+| RN-02, RN-06, RN-08 | Casos automatizados; sin fallo concluyente en la evidencia nueva. |
+| RN-09 | Tres pruebas API aprobadas en la ejecución aislada reportada. |
+
+## Decisiones operativas y riesgos
+
+
+
+
+- Grafana e InfluxDB se ejecutan localmente con Docker Compose y guardan datos en volúmenes persistentes; el dashboard se aprovisiona desde los archivos del repositorio.
+- ZAP Baseline sigue bloqueado: `winget` descargó el instalador, pero ZAP solicitó elevación y no quedó instalado; la imagen Docker presentó lanzadores vacíos y el contenedor no inició. No hay escaneo ni hallazgos ZAP.
+- `.env`, claves y tokens deben permanecer locales y excluidos de Git.
+
+- Implementé una solución de automatización utilizando Playwright y TypeScript bajo el patrón Page Object Model. Cubrí las reglas de negocio RN-01 a RN-11 mediante pruebas API y UI. Integré generación de evidencias con Allure y validaciones no funcionales con k6. Durante la ejecución identifiqué ocho hallazgos funcionales relacionados con validaciones de monto, aprobaciones, movimientos y accesibilidad. Grafana con InfluxDB recibe las métricas del perfil k6 cuando se ejecuta `npm run k6:grafana`.
+

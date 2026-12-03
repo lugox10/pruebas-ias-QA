@@ -28,8 +28,24 @@ test.describe(
                     'QA-LUGO'
                 );
 
+                const successMessage = await page.getByRole('alert').innerText();
+                const transferId = successMessage.match(
+                    /Transferencia (\d+) realizada/
+                )?.[1];
+                if (!transferId) {
+                    throw new Error(`No se confirmó la transferencia: ${successMessage}`);
+                }
+
+                const transferRow = page
+                    .getByRole('row')
+                    .filter({
+                        has: page.getByRole('cell', {
+                            name: transferId,
+                            exact: true
+                        })
+                    });
                 await expect(
-                    page.getByText('completada')
+                    transferRow.getByRole('cell', { name: /completada/i })
                 ).toBeVisible();
 
             }
